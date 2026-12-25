@@ -1,0 +1,46 @@
+# Asset parity (#2423): the tree still serves every asset and URL it had at the pinned baseline.
+# Runs on demand and when the check itself changes, so later asset edits are not blocked.
+# workflow_dispatch mutation=drop: checks a local commit without one b-Media path; MUST be red.
+name: Asset parity
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/scripts/asset-parity.sh, .github/workflows/asset-parity.yml]
+  workflow_dispatch:
+    inputs:
+      mutation:
+        description: "drop = remove one published path in a local commit (must go RED)"
+        required: false
+        default: "none"
+
+permissions:
+  contents: read
+
+env:
+  BASELINE: f19375f
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github
+      - name: Self-test (tester plus mutants)
+        run: bash .github/scripts/asset-parity.sh --self-test
+      - name: Parity with the baseline
+        if: github.event.inputs.mutation != 'drop'
+        run: bash .github/scripts/asset-parity.sh "$BASELINE" HEAD
+      - name: Mutation drop (must be red)
+        if: github.event.inputs.mutation == 'drop'
+        run: |
+          git config user.email ci@example.invalid; git config user.name ci
+          export GIT_INDEX_FILE=$(mktemp -u)
+          git read-tree HEAD
+          git update-index --force-remove b-Media/mySocials/static/media/profile-photo.jpg
+          wipe=$(git commit-tree "$(git write-tree)" -p HEAD -m drop)
+          unset GIT_INDEX_FILE
+          bash .github/scripts/asset-parity.sh "$BASELINE" "$wipe"
